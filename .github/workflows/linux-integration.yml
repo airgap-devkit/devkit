@@ -150,6 +150,19 @@ jobs:
       - name: Init tools submodule
         run: git submodule update --init tools
 
+      # Rehydrate Linux binaries (Option B): the sparse prebuilt checkout above
+      # has manifests only. Fetch + checksum-verify the Linux artifact set into
+      # prebuilt/ so it is baked into the docker build context. The sparse cone
+      # scopes which manifests exist, so only those tools' binaries are pulled.
+      - name: Fetch prebuilt binaries (Option B)
+        env:
+          DEVKIT_ARTIFACT_BASE: ${{ vars.DEVKIT_ARTIFACT_BASE }}
+        run: |
+          VER=$(sed -nE 's/.*AppVersion = "([^"]+)".*/\1/p' server/internal/api/version.go)
+          BASE="${DEVKIT_ARTIFACT_BASE:-https://github.com/airgap-devkit/devkit/releases/download/v${VER}}"
+          echo "Artifact base: $BASE"
+          DEVKIT_ARTIFACT_BASE="$BASE" bash scripts/internal/fetch-artifacts.sh --platform linux
+
       - name: Build test image (${{ matrix.distro }})
         run: |
           # Pass both ARG names; each Dockerfile reads the one it declares
