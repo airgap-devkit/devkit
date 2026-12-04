@@ -2,12 +2,11 @@ name: Smoke Test
 
 # Full install + run-tests.sh regression suite.
 #
-# REQUIREMENTS:
-#   This workflow installs real tools from the prebuilt archives.
-#   The prebuilt submodule must contain the tool archives (tar.xz / zip),
-#   OR a self-hosted runner must have them pre-staged at the repo root.
-#   GitHub-hosted runners can run this only if archives are committed to
-#   the prebuilt submodule (large files should use Git LFS).
+# REQUIREMENTS (Option B):
+#   The prebuilt submodule ships manifests only; the tool binaries live in the
+#   matching release's assets. The "Fetch prebuilt binaries" step below rehydrates
+#   and checksum-verifies this platform's set into prebuilt/ before installing,
+#   using DEVKIT_ARTIFACT_BASE (defaults to the release tag derived from version.go).
 #
 # TRIGGERS:
 #   - Weekly (Monday 06:00 UTC) -- automated regression check

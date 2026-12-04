@@ -12,6 +12,13 @@
 #   --skip-sign       Skip Authenticode / GPG binary signing
 #   --skip-vt         Skip VirusTotal scan
 #   --skip-gh-release Skip creating the GitHub release and tag
+#   --skip-artifacts  Skip publishing prebuilt tool artifacts to the release
+#                     (Option B). By default, after the release is created, every
+#                     artifact present in prebuilt/ is uploaded to the tag so
+#                     fetch-artifacts.sh can rehydrate a complete set. The tree
+#                     must therefore hold the FULL artifact set at release time —
+#                     hydrate it first with fetch-artifacts.sh from the previous
+#                     tag, then overlay any newly-staged tool bumps.
 #
 # Standard full release (new binaries, public):
 #   bash scripts/internal/release.sh 1.2.3 --upload
@@ -34,9 +41,10 @@ TEST_PYPI=false
 SKIP_SIGN=false
 SKIP_VT=false
 SKIP_GH_RELEASE=false
+SKIP_ARTIFACTS=false
 
 if [[ -z "$VERSION" ]]; then
-    echo "Usage: bash scripts/internal/release.sh <version> [--no-build] [--upload] [--test] [--skip-sign] [--skip-vt] [--skip-gh-release]" >&2
+    echo "Usage: bash scripts/internal/release.sh <version> [--no-build] [--upload] [--test] [--skip-sign] [--skip-vt] [--skip-gh-release] [--skip-artifacts]" >&2
     echo "  version format: 1.2.3 or 1.2.3rc1 or 1.2.3b2" >&2
     exit 1
 fi
@@ -50,6 +58,7 @@ for arg in "$@"; do
         --skip-sign)      SKIP_SIGN=true ;;
         --skip-vt)        SKIP_VT=true ;;
         --skip-gh-release) SKIP_GH_RELEASE=true ;;
+        --skip-artifacts) SKIP_ARTIFACTS=true ;;
         *) echo "Unknown flag: $arg" >&2; exit 1 ;;
     esac
 done
@@ -288,6 +297,35 @@ pip install airgap-devkit==$VERSION
             "${GH_FLAGS[@]}"
 
         echo "  GitHub release: https://github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner)/releases/tag/$TAG"
+
+        # ── Option B: publish the prebuilt tool artifacts to this release ──────
+        # The prebuilt submodule ships manifests only; the tool binaries live in
+        # the release's assets and are rehydrated by fetch-artifacts.sh, which
+        # verifies each file against the manifest SHA256. Upload every artifact
+        # present in prebuilt/ so the tag is a complete, self-contained set.
+        if [[ "$SKIP_ARTIFACTS" == false ]]; then
+            # Guard against publishing an incomplete tag: fetch-artifacts.sh uses
+            # a single base, so every manifest-declared artifact must end up on
+            # THIS tag. Verify the working tree holds them all before uploading;
+            # a manifests-only or partially-staged tree would silently ship a tag
+            # that cannot install. Hydrate first (fetch-artifacts.sh from the
+            # previous tag) + overlay new stagings, or pass --skip-artifacts.
+            echo ""
+            echo "  Verifying prebuilt artifact tree is complete before publish ..."
+            missing=$(bash "$REPO_ROOT/scripts/internal/check-prebuilt-artifacts.sh" 2>&1) || {
+                echo "$missing" >&2
+                echo "  [FAIL] prebuilt/ is missing artifacts the manifests declare — refusing to" >&2
+                echo "         publish an incomplete release. Hydrate the full set first:" >&2
+                echo "           DEVKIT_ARTIFACT_BASE=.../releases/download/<prev-tag> \\" >&2
+                echo "             bash scripts/internal/fetch-artifacts.sh --platform all" >&2
+                echo "         then re-stage this version's tool bumps and re-run (or --skip-artifacts)." >&2
+                exit 1
+            }
+            echo "  Publishing prebuilt tool artifacts to $TAG ..."
+            bash "$REPO_ROOT/scripts/internal/publish-artifacts.sh" --gh "$TAG"
+        else
+            echo "  --skip-artifacts: not publishing prebuilt tool artifacts to $TAG."
+        fi
     fi
 fi
 

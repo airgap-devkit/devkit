@@ -296,14 +296,21 @@ jobs:
           path: /tmp/llvm-output/LLVM-${{ inputs.llvm_version }}-Linux-X64-musl.tar.xz
           retention-days: 3
 
-# ── Job 2: Commit ─────────────────────────────────────────────────────────────
+# ── Job 2: Stage manifest + publish parts (Option B) ──────────────────────────
 # Separate job so a commit/push failure can be re-run in seconds without
 # repeating the 90-minute builds.
+#
+# Option B: the LLVM binaries do NOT go into git. This job commits only the
+# regenerated manifest.json (checksums) to the prebuilt submodule, and uploads
+# the split parts as a workflow artifact. The release operator downloads that
+# artifact into prebuilt/ alongside the other staged tools, and release.sh
+# publishes the whole set to the release tag (where fetch-artifacts.sh reads
+# them). This keeps the slimmed prebuilt repo manifests-only.
 #
 # Clones prebuilt directly (not via git submodule update) so it is always
 # on the main branch — no detached HEAD, no push ambiguity.
   commit:
-    name: Commit to prebuilt/ and update submodule pointer
+    name: Stage LLVM manifest + publish parts artifact
     needs: [build, build-musl]
     # Run even if one leg (a distro or musl) failed, so the variants that DID
     # build still get staged. The steps below no-op cleanly when nothing is new.
@@ -388,18 +395,31 @@ jobs:
           print("manifest platforms:", list(man["platforms"].keys()))
           PY
 
-      - name: Commit and push prebuilt
+      - name: Upload LLVM parts as release-staging artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: llvm-linux-parts-${{ inputs.llvm_version }}
+          # Option B: the binaries are published to the release by release.sh, not
+          # committed to git. The operator downloads this into prebuilt/ before
+          # releasing. Preserve the toolchains/llvm/<ver>/ tree so it drops in place.
+          path: prebuilt-wr/toolchains/llvm/${{ inputs.llvm_version }}/*.part-*
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Commit manifest only (Option B — binaries stay out of git)
         working-directory: prebuilt-wr
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "toolchains/llvm/${LLVM_VERSION}/"
+          # Commit ONLY the regenerated manifest (checksums). The split parts are
+          # left untracked here and shipped via the release-staging artifact above.
+          git add "toolchains/llvm/${LLVM_VERSION}/manifest.json"
           if git diff --cached --quiet; then
-            echo "No new/changed LLVM parts to commit — nothing to do."
+            echo "Manifest unchanged — nothing to commit."
             exit 0
           fi
           git diff --cached --stat
-          git commit -m "build: LLVM ${LLVM_VERSION} tools for RHEL/Rocky (per-distro glibc builds)"
+          git commit -m "build: LLVM ${LLVM_VERSION} manifest (Linux RHEL/Rocky + musl checksums)"
           git push
 
       - name: Update submodule pointer in main repo
@@ -415,5 +435,5 @@ jobs:
           fi
           echo "Pointing prebuilt submodule → ${PREBUILT_SHA}"
           git update-index --cacheinfo "160000,${PREBUILT_SHA},prebuilt"
-          git commit -m "chore: update prebuilt — LLVM ${LLVM_VERSION} RHEL/Rocky builds"
+          git commit -m "chore: update prebuilt — LLVM ${LLVM_VERSION} manifest"
           git push
