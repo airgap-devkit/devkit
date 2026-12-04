@@ -126,8 +126,6 @@ sudo systemctl enable --now devkit.service
 **Windows** — register the launch command to run at startup with **Task
 Scheduler** ("At startup", highest privileges), running:
 `"C:\Program Files\Git\bin\bash.exe" C:\airgap-cpp-devkit\scripts\serve.sh --port 9090 --tls`.
-The devkit also ships **Servy** (a Windows service manager) which can wrap the
-same command as a service.
 
 ### 6. Conan for the whole team
 

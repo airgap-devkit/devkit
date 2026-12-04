@@ -231,7 +231,7 @@ asset_for_platform() {
     fi
     [[ -z "$match" ]] && { warn "No asset_match for $os_target; skipping"; return 1; }
 
-    # Read optional asset_exclude field (e.g. "net48" for Servy to skip .NET Framework variant)
+    # Read optional asset_exclude field (e.g. "installer" to skip an installer variant)
     local asset_exclude; asset_exclude=$(json_field "$DEVKIT_JSON" "asset_exclude")
 
     local url; url=$(resolve_asset_url "$match" "$asset_exclude")
