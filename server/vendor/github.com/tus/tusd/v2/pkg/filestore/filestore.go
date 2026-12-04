@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tus/tusd/v2/internal/uid"
 	"github.com/tus/tusd/v2/pkg/handler"
@@ -33,6 +34,12 @@ const (
 	// StorageKeyInfoPath is the key of the path of .info file in handler.FileInfo.Storage
 	StorageKeyInfoPath = "InfoPath"
 )
+
+const infoExtension = ".info"
+
+var errInvalidUploadID = errors.New("filestore: upload ID must not point outside of the storage directory")
+
+var errBinPathIsInfoFile = handler.NewError("ERR_INVALID_UPLOAD_PATH", "upload data must not be stored in a file ending in "+infoExtension, http.StatusInternalServerError)
 
 const DefaultDirPerm = 0775
 const DefaultFilePerm = 0664
@@ -84,7 +91,10 @@ func (store FileStore) NewUpload(ctx context.Context, info handler.FileInfo) (ha
 	}
 
 	// The .info file's location can directly be deduced from the upload ID
-	infoPath := store.infoPath(info.ID)
+	infoPath, ok := store.infoPath(info.ID)
+	if !ok {
+		return nil, errInvalidUploadID
+	}
 	// The binary file's location might be modified by the pre-create hook.
 	var binPath string
 	if info.Storage != nil && info.Storage[StorageKeyPath] != "" {
@@ -98,6 +108,12 @@ func (store FileStore) NewUpload(ctx context.Context, info handler.FileInfo) (ha
 		}
 	} else {
 		binPath = store.defaultBinPath(info.ID)
+	}
+
+	// Uploaded content must not be readable as another upload's .info file, or a
+	// client could control that upload's metadata, including its binary path.
+	if store.isInfoPathCandidate(binPath) {
+		return nil, errBinPathIsInfoFile
 	}
 
 	info.Storage = map[string]string{
@@ -128,7 +144,12 @@ func (store FileStore) NewUpload(ctx context.Context, info handler.FileInfo) (ha
 }
 
 func (store FileStore) GetUpload(ctx context.Context, id string) (handler.Upload, error) {
-	infoPath := store.infoPath(id)
+	infoPath, ok := store.infoPath(id)
+	if !ok {
+		// An ID which would place the .info file outside of the storage
+		// directory cannot belong to an existing upload.
+		return nil, handler.ErrNotFound
+	}
 	data, err := os.ReadFile(infoPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -197,8 +218,68 @@ func (store FileStore) defaultBinPath(id string) string {
 }
 
 // infoPath returns the path to the .info file storing the file's info.
-func (store FileStore) infoPath(id string) string {
-	return filepath.Join(store.Path, id+".info")
+// The second return value is false if the .info file would not be located
+// inside the storage directory, for example because the ID contains ".."
+// segments or is an absolute path.
+func (store FileStore) infoPath(id string) (string, bool) {
+	name := id + infoExtension
+	if !filepath.IsLocal(name) {
+		return "", false
+	}
+	return filepath.Join(store.Path, name), true
+}
+
+// isInfoPathCandidate reports whether binPath could be mistaken for an upload's .info
+// file. The extension check ignores case and trailing dots/spaces, since some file
+// systems (macOS, Windows) treat such names as equivalent.
+func (store FileStore) isInfoPathCandidate(binPath string) bool {
+	name := strings.ToLower(strings.TrimRight(filepath.Base(binPath), ". "))
+	if !strings.HasSuffix(name, infoExtension) {
+		return false
+	}
+
+	storeDir, err := resolvePath(store.Path)
+	if err != nil {
+		return true // Err on the side of caution.
+	}
+	binDir, err := resolvePath(filepath.Dir(binPath))
+	if err != nil {
+		return true
+	}
+
+	// binDir is inside storeDir if the relative path between them doesn't escape via "..".
+	rel, err := filepath.Rel(storeDir, binDir)
+	if err != nil {
+		return true
+	}
+	return filepath.IsLocal(rel)
+}
+
+// resolvePath returns the absolute path of p with symlinks resolved. p may not exist
+// yet, so only its longest existing prefix is resolved.
+func resolvePath(p string) (string, error) {
+	p, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+
+	var rest []string
+	for {
+		resolved, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			return filepath.Join(append([]string{resolved}, rest...)...), nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+
+		parent := filepath.Dir(p)
+		if parent == p {
+			return "", err
+		}
+		rest = append([]string{filepath.Base(p)}, rest...)
+		p = parent
+	}
 }
 
 type fileUpload struct {

@@ -1,8 +1,8 @@
 # github.com/go-chi/chi/v5 v5.5.0
 ## explicit; go 1.24
 github.com/go-chi/chi/v5
-# github.com/tus/tusd/v2 v2.10.0
-## explicit; go 1.25.8
+# github.com/tus/tusd/v2 v2.10.4
+## explicit; go 1.26.11
 github.com/tus/tusd/v2/internal/uid
 github.com/tus/tusd/v2/pkg/filestore
 github.com/tus/tusd/v2/pkg/handler
