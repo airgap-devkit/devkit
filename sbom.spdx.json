@@ -2,7 +2,7 @@
   "SPDXID": "SPDXRef-DOCUMENT",
   "spdxVersion": "SPDX-2.3",
   "creationInfo": {
-    "created": "2026-09-08T15:47:42Z",
+    "created": "2026-12-04T03:31:07Z",
     "creators": [
       "Organization: airgap-cpp-devkit",
       "Tool: airgap-cpp-devkit/scripts/internal/generate-sbom.sh"
@@ -787,33 +787,6 @@
       ]
     },
     {
-      "SPDXID": "SPDXRef-servy",
-      "name": "dev-tools/servy",
-      "versionInfo": "9.9",
-      "supplier": "Organization: airgap-cpp-devkit",
-      "downloadLocation": "https://airgap-cpp-devkit.internal",
-      "filesAnalyzed": false,
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "primaryPackagePurpose": "APPLICATION",
-      "comment": "Servy 7.9 Windows service manager. Windows only. Portable .tar.xz.",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "4c894e09c19e739ec197422a5d2bfa5e148be8380d6a3754276e546269fffda3"
-        },
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "e96c3ca691abc59a7d353417e60b22e57fee262af9b1f9783157751eb99e22df"
-        }
-      ],
-      "attributionTexts": [
-        "windows: servy-9.9-x64-installer.exe.part-aa SHA256:4c894e09c19e739ec197422a5d2bfa5e148be8380d6a3754276e546269fffda3",
-        "windows: servy-9.9-x64-installer.exe.part-ab SHA256:e96c3ca691abc59a7d353417e60b22e57fee262af9b1f9783157751eb99e22df"
-      ]
-    },
-    {
       "SPDXID": "SPDXRef-sqlite",
       "name": "dev-tools/sqlite",
       "versionInfo": "3.53.4",
@@ -1378,28 +1351,6 @@
       "comment": "GDB 17.2 GNU debugger. Linux only. Source build from vendored gdb-17.2.tar.gz (~25 min). Requires gcc, make, readline-devel."
     },
     {
-      "SPDXID": "SPDXRef-dev-tools-notepadpp",
-      "name": "dev-tools/notepadpp",
-      "versionInfo": "8.9.8",
-      "supplier": "Organization: airgap-cpp-devkit",
-      "downloadLocation": "https://airgap-cpp-devkit.internal",
-      "filesAnalyzed": false,
-      "licenseConcluded": "GPL-3.0-or-later",
-      "licenseDeclared": "GPL-3.0-or-later",
-      "copyrightText": "Copyright (C) 2003 Don Ho",
-      "primaryPackagePurpose": "APPLICATION",
-      "comment": "Notepad++ 8.9.3 text editor. Windows only. Portable zip (no admin required) + NSIS installer.",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "7b2a949bf460fb37a3888c9048698f43222a185a48323023df1c51e78a3ca1c2"
-        }
-      ],
-      "attributionTexts": [
-        "windows: npp.8.9.8.Installer.x64.exe SHA256:7b2a949bf460fb37a3888c9048698f43222a185a48323023df1c51e78a3ca1c2"
-      ]
-    },
-    {
       "SPDXID": "SPDXRef-dev-tools-putty",
       "name": "dev-tools/putty",
       "versionInfo": "0.84",
@@ -1633,11 +1584,6 @@
     {
       "spdxElementId": "SPDXRef-airgap-cpp-devkit",
       "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-servy"
-    },
-    {
-      "spdxElementId": "SPDXRef-airgap-cpp-devkit",
-      "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-sqlite"
     },
     {
@@ -1684,11 +1630,6 @@
       "spdxElementId": "SPDXRef-airgap-cpp-devkit",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-dev-tools-gdb"
-    },
-    {
-      "spdxElementId": "SPDXRef-airgap-cpp-devkit",
-      "relationshipType": "CONTAINS",
-      "relatedSpdxElement": "SPDXRef-dev-tools-notepadpp"
     },
     {
       "spdxElementId": "SPDXRef-airgap-cpp-devkit",

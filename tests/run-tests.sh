@@ -254,14 +254,6 @@ else
   _skip "sqlite3 (not installed)"
 fi
 
-# Servy (Windows only)
-if [[ "${OS}" == "windows" ]]; then
-  SERVY_BIN="${PREFIX}/servy/servy-cli.exe"
-  [[ -f "${SERVY_BIN}" ]] && _ok "servy-cli.exe" || _skip "servy (not installed)"
-else
-  _na "servy (Windows only)"
-fi
-
 # zlib (library — verify the header shipped)
 if _receipt_exists "zlib"; then
   _check_file "zlib 1.3.2 (zlib.h)" "${PREFIX}/zlib/include/zlib.h"

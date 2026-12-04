@@ -11,7 +11,7 @@
 #
 # Usage:
 #   bash scripts/internal/download-prebuilt.sh [--small] [--large]
-#   --small   Only small/medium tools (cmake, notepadpp, conan, servy)
+#   --small   Only small/medium tools (cmake, conan)
 #   --large   Only large tools (llvm, dotnet, vscode) — can take 30+ min
 #   (no flags) runs all
 set -euo pipefail
@@ -80,38 +80,6 @@ if [[ "$RUN_SMALL" == true ]]; then
   gen_manifest "$CMAKE_DIR" cmake 4.3.2 Kitware/CMake v4.3.2
   ok "CMake 4.3.2 complete."
 
-  # ── Notepad++ 8.9.4 (portable .zip + installer .exe — already native) ───────
-  log "Notepad++ 8.9.4"
-  NPP_DIR="$PREBUILT_DIR/dev-tools/notepadpp/8.9.4"
-  mkdir -p "$NPP_DIR"
-
-  dl "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.4/npp.8.9.4.portable.x64.zip" \
-     "$NPP_DIR/npp.8.9.4.portable.x64.zip"
-  dl "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.4/npp.8.9.4.Installer.x64.exe" \
-     "$NPP_DIR/npp.8.9.4.Installer.x64.exe"
-
-  PORTABLE_SHA=$(sha256 "$NPP_DIR/npp.8.9.4.portable.x64.zip")
-  INST_SHA=$(sha256     "$NPP_DIR/npp.8.9.4.Installer.x64.exe")
-  cat > "$NPP_DIR/manifest.json" << MEOF
-{
-  "tool": "notepadpp",
-  "version": "8.9.4",
-  "source": "https://notepad-plus-plus.org/downloads/v8.9.4/",
-  "platforms": {
-    "windows": {
-      "installer": "npp.8.9.4.Installer.x64.exe",
-      "installer_sha256": "$INST_SHA",
-      "portable": "npp.8.9.4.portable.x64.zip",
-      "portable_sha256": "$PORTABLE_SHA",
-      "reassemble": "unzip -o npp.8.9.4.portable.x64.zip"
-    }
-  },
-  "compression": "zip",
-  "notes": "setup.sh uses the portable zip by default (no admin required)."
-}
-MEOF
-  ok "Notepad++ 8.9.4 complete."
-
   # ── Conan 2.28.0 ────────────────────────────────────────────────────────────
   log "Conan 2.28.0"
   CONAN_DIR="$PREBUILT_DIR/dev-tools/conan/2.28.0"
@@ -129,19 +97,6 @@ MEOF
 
   gen_manifest "$CONAN_DIR" conan 2.28.0 conan-io/conan 2.28.0
   ok "Conan 2.28.0 complete."
-
-  # ── Servy 8.3 (upstream .7z → Windows .zip) ─────────────────────────────────
-  log "Servy 8.3"
-  SERVY_DIR="$PREBUILT_DIR/dev-tools/servy/8.3"
-  mkdir -p "$SERVY_DIR"
-
-  dl "https://github.com/aelassas/servy/releases/download/v8.3/servy-8.3-x64-portable.7z" \
-     "$TMP_DIR/servy-8.3-x64-portable.7z"
-  devkit_repack "$TMP_DIR/servy-8.3-x64-portable.7z" "$SERVY_DIR/servy-8.3-windows-x64.zip" flat
-  maybe_split "$SERVY_DIR/servy-8.3-windows-x64.zip"
-
-  gen_manifest "$SERVY_DIR" servy 8.3 aelassas/servy v8.3
-  ok "Servy 8.3 complete."
 
   # ── osslsigncode 2.13 (Windows .zip as-is; Linux source .tar.gz built on host) ─
   log "osslsigncode 2.13"

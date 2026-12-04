@@ -17,7 +17,7 @@ Bring it into a disconnected environment via `git clone` or `pip install`, and y
 
 | Capability | Details |
 |---|---|
-| **Tools** | Clang/LLVM · GCC · CMake · Python · .NET SDK · Conan · gRPC · GDB · lcov · VS Code · FileZilla · PuTTY · Notepad++ · SourceTree |
+| **Tools** | Clang/LLVM · GCC · CMake · Python · .NET SDK · Conan · gRPC · GDB · lcov · VS Code · FileZilla · PuTTY · SourceTree |
 | **Interfaces** | Browser web UI / CLI installer / pip package |
 | **Profiles** | `minimal` / `cpp-dev` / `devops` / `full` |
 | **Output** | Install receipts · per-tool version tracking · SBOM (SPDX) |

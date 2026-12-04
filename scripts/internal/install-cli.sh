@@ -24,7 +24,6 @@
 #   - style-formatter         pre-commit hook
 #
 # OPTIONAL tools (prompted, or selected via --profile):
-#   - servy              9.7    (Windows only)
 #   - conan              2.30.0 (Windows + Linux)
 #   - tools/dev-tools/vscode-extensions  (requires VS Code + 'code' on PATH)
 #   - winlibs-gcc-ucrt   (Windows only)
@@ -167,9 +166,8 @@ if [[ "${AUTO_YES}" == "false" ]]; then
     if [[ "${OS}" == "windows" ]]; then
     echo ""
     echo "  Windows-only:"
-    echo "   [11] servy          9.7      Windows service manager          [~3s]"
-    echo "   [12] winlibs-gcc   16.2.0   GCC + MinGW-w64                [~8min]"
-    echo "   [13] grpc           1.83.0   C++ framework (prebuilt, per-VS)  [~1min]"
+    echo "   [11] winlibs-gcc   16.2.0   GCC + MinGW-w64                [~8min]"
+    echo "   [12] grpc           1.83.0   C++ framework (prebuilt, per-VS)  [~1min]"
     fi
     echo ""
     echo "  Tip: use --profile <name> to skip prompts"
@@ -213,7 +211,6 @@ if [[ "${AUTO_YES}" == "false" ]]; then
     echo ""
 
     # --- Optional tools ---
-    INSTALL_SERVY=false
     INSTALL_CONAN=false
     INSTALL_VSCODE=false
     INSTALL_WINLIBS=false
@@ -249,7 +246,7 @@ if [[ "${AUTO_YES}" == "false" ]]; then
                 INSTALL_MATLAB=true; INSTALL_ZLIB=true
                 INSTALL_GRPC=true   # Windows: default v143 Release; Linux: RHEL/Rocky 8/9/10 package
                 if [[ "${OS}" == "windows" ]]; then
-                    INSTALL_SERVY=true; INSTALL_WINLIBS=true
+                    INSTALL_WINLIBS=true
                 fi
                 echo "  [OK] Profile: full (all optional tools)"
                 ;;
@@ -290,10 +287,6 @@ if [[ "${AUTO_YES}" == "false" ]]; then
         if [[ "${OS}" == "windows" ]]; then
             echo ""
             echo "  --- Windows-only tools ---"
-            printf "  Install servy 9.7?             Windows service manager     [~3s]  [y/N]: "
-            read -r reply
-            [[ "${reply^^}" == "Y" ]] && INSTALL_SERVY=true
-
             printf "  Install winlibs-gcc-ucrt?      GCC 16.2.0 + MinGW-w64     [~8min]  [y/N]: "
             read -r reply
             [[ "${reply^^}" == "Y" ]] && INSTALL_WINLIBS=true
@@ -331,7 +324,6 @@ if [[ "${AUTO_YES}" == "false" ]]; then
     echo "  Tools to install:"
     echo "    [OK] tools/toolchains/llvm, cmake 4.3.2, python 3.14.4, style-formatter"
     [[ "${OS}" == "linux" ]]              && echo "    [OK] lcov 2.5"
-    [[ "${INSTALL_SERVY}"   == "true" ]]  && echo "    [OK] servy 9.7 (Windows only)"
     [[ "${INSTALL_CONAN}"   == "true" ]]  && echo "    [OK] conan 2.30.0"
     [[ "${INSTALL_VSCODE}"  == "true" ]]  && echo "    [OK] tools/dev-tools/vscode-extensions"
     [[ "${INSTALL_WINLIBS}" == "true" ]]  && echo "    [OK] winlibs-gcc-ucrt"
@@ -360,7 +352,6 @@ else
     else
         export INSTALL_PREFIX_OVERRIDE="${USER_PREFIX}"
     fi
-    INSTALL_SERVY=false
     INSTALL_CONAN=false
     INSTALL_VSCODE=false
     INSTALL_WINLIBS=false
@@ -381,7 +372,7 @@ else
                 INSTALL_CONAN=true; INSTALL_VSCODE=true
                 INSTALL_SQLITE=true; INSTALL_MATLAB=true; INSTALL_ZLIB=true
                 INSTALL_GRPC=true   # Windows: default v143 Release; Linux: RHEL/Rocky 8/9/10 package
-                [[ "${OS}" == "windows" ]] && { INSTALL_SERVY=true; INSTALL_WINLIBS=true; }
+                [[ "${OS}" == "windows" ]] && INSTALL_WINLIBS=true
                 ;;
         esac
     fi
@@ -616,19 +607,7 @@ fi
 unset _CLANG_FORMAT
 
 # ---------------------------------------------------------------------------
-# Step 7: servy (optional, Windows only)
-# ---------------------------------------------------------------------------
-echo ""
-echo "  [7/13] Servy 9.7 (optional, Windows only)..."
-if [[ "${INSTALL_SERVY}" == "true" ]]; then
-    _run_setup "servy" "${REPO_ROOT}/tools/dev-tools/servy/setup.sh"
-else
-    echo "  [--]  Skipped: servy"
-    SKIPPED_TOOLS+=("servy")
-fi
-
-# ---------------------------------------------------------------------------
-# Step 8: conan (optional, both platforms)
+# Step 7: conan (optional, both platforms)
 # ---------------------------------------------------------------------------
 echo ""
 echo "  [8/13] Conan 2.30.0 (optional)..."
