@@ -422,18 +422,16 @@ jobs:
           git commit -m "build: LLVM ${LLVM_VERSION} manifest (Linux RHEL/Rocky + musl checksums)"
           git push
 
-      - name: Update submodule pointer in main repo
-        run: |
-          PREBUILT_SHA=$(git -C prebuilt-wr rev-parse HEAD)
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git pull --rebase origin main
-          CURRENT=$(git ls-tree HEAD prebuilt | awk '{print $3}')
-          if [[ "${PREBUILT_SHA}" == "${CURRENT}" ]]; then
-            echo "prebuilt pointer already at ${PREBUILT_SHA} — nothing to update."
-            exit 0
-          fi
-          echo "Pointing prebuilt submodule → ${PREBUILT_SHA}"
-          git update-index --cacheinfo "160000,${PREBUILT_SHA},prebuilt"
-          git commit -m "chore: update prebuilt — LLVM ${LLVM_VERSION} manifest"
-          git push
+      # NOTE: the main repo's prebuilt submodule pointer is deliberately NOT
+      # advanced here. Doing so would make main declare an artifact set (the new
+      # LLVM manifest) before any release has published the matching binaries,
+      # breaking every fetch-artifacts.sh consumer — the scheduled
+      # Linux-Integration test and any fresh install from the current release —
+      # because the base release 404s on the not-yet-published parts.
+      #
+      # Under Option B the manifest lives in the prebuilt submodule (committed
+      # above) and the binaries ride along as the llvm-linux-parts-<ver> artifact.
+      # The release operator overlays that artifact into prebuilt/ and runs
+      # release.sh, which advances main's submodule pointer AND publishes the
+      # artifacts to the tag in the same step — keeping the declared set and the
+      # published set in lockstep.
