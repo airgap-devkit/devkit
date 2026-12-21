@@ -14,6 +14,17 @@ permissions:
   contents: read
 
 on:
+  workflow_call:
+    inputs:
+      sqlite_version:
+        required: true
+        type: string
+      amalgamation_num:
+        required: true
+        type: string
+      amalgamation_year:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       sqlite_version:
