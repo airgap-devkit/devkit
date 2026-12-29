@@ -72,7 +72,23 @@ watched**:
 
 ## Remaining work to make companion tools fully autonomous
 
-Write a manifest-merge step so a tool's per-platform manifests
-(windows/glibc from `stage-tool`, rhel/musl from `build-*`) combine into one
-complete `manifest.json`, then let `publish` run for companion sets too. Until
-then companion bumps are runner-built but human-published.
+The merge building block exists: **`scripts/internal/merge-manifests.py`** unions
+a tool's per-platform manifests (windows/glibc from `stage-tool`, rhel/musl from
+`build-*`) into one `manifest.json`, erroring on tool/version mismatch or
+conflicting platform entries, with a `--require plat1,plat2,...` coverage gate:
+
+```bash
+python3 scripts/internal/merge-manifests.py \
+  prebuilt/toolchains/llvm/<ver>/manifest.json \
+  <staged-win-glibc-manifest> <built-rhel-musl-manifest> \
+  --require=windows,linux-x64,linux-rhel8,linux-rhel9,linux-rhel10,linux-x64-musl
+```
+
+To close the loop, the `publish` job must, for companion sets: collect each
+platform's manifest, run `merge-manifests.py --require=<expected set>`, place the
+binary parts, then proceed to `release.sh`. It is deliberately **not yet wired
+into auto-publish** — `check-prebuilt-artifacts.sh` only checks file *presence*,
+not platform *coverage*, so an un-vetted merge could ship a tool missing a
+platform. Validate the merge against a real companion bump (dispatch with
+`dry_run: true`) before enabling companion auto-publish. Per-tool expected
+platform sets should live in each `devkit.json` to feed `--require`.
