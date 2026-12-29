@@ -1,0 +1,105 @@
+name: Stage tool bump (runners)
+
+# Runs scripts/internal/apply-tool-update.sh on GitHub-hosted runners instead of
+# a developer's PC, so the multi-GB download + repack + split happens in CI.
+#
+#   windows-latest → stages the tool's Windows asset  (uname → MINGW → "windows")
+#   ubuntu-latest  → stages the tool's Linux/glibc asset
+#
+# The musl / RHEL / source variants are produced by the build-*.yml workflows,
+# NOT here (upstream ships no such asset to download).
+#
+# Each leg uploads a "staged-<tool>-<os>" artifact containing, relative to the
+# repo root, the new prebuilt/<cat>/<tool>/<ver>/ tree (manifest + split binary
+# parts) and the bumped tools/<cat>/<tool>/{devkit.json,setup.sh}. The caller
+# (auto-release.yml) downloads these and overlays them onto a hydrated tree.
+#
+# Reusable (workflow_call) + manually dispatchable (workflow_dispatch).
+
+on:
+  workflow_call:
+    inputs:
+      tool_id:   { required: true,  type: string }
+      version:   { required: true,  type: string }
+    secrets:
+      SUBMODULE_TOKEN: { required: true }
+  workflow_dispatch:
+    inputs:
+      tool_id:
+        description: 'Tool id from tools/<cat>/<tool>/devkit.json (e.g. conan, cmake, llvm)'
+        required: true
+        type: string
+      version:
+        description: 'New version to stage (e.g. 2.35.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    name: Stage ${{ inputs.tool_id }} ${{ inputs.version }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      TOOL_ID: ${{ inputs.tool_id }}
+      VERSION: ${{ inputs.version }}
+      # From auto-release this is passed explicitly; on manual dispatch fall back
+      # to the repo PAT so private submodules still init.
+      SUBMODULE_TOKEN: ${{ secrets.SUBMODULE_TOKEN || secrets.DEVKIT_PAT }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout main repo (no submodules)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Init tools + prebuilt submodules
+        run: |
+          if [[ -n "${SUBMODULE_TOKEN:-}" ]]; then
+            git config --global url."https://x-access-token:${SUBMODULE_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+          git submodule update --init --depth 1 tools prebuilt
+
+      - name: Stage the bump for this platform
+        run: bash scripts/internal/apply-tool-update.sh "$TOOL_ID" "$VERSION"
+
+      - name: Collect staged tree into an artifact bundle
+        id: collect
+        run: |
+          set -euo pipefail
+          # Locate the tool's devkit.json by its "id" (no python heredoc needed).
+          DEVKIT=$(grep -rl -E "\"id\"[[:space:]]*:[[:space:]]*\"${TOOL_ID}\"" \
+                     tools --include=devkit.json | head -1 || true)
+          [[ -n "$DEVKIT" ]] || { echo "::error::devkit.json for $TOOL_ID not found"; exit 1; }
+          TOOLDIR=$(dirname "$DEVKIT")
+          # apply-tool-update.sh stages into prebuilt/<category>/<tool>/<ver>/,
+          # where <category> is the first path segment under tools/.
+          PBDIR=$(find prebuilt -type d -path "*/${TOOL_ID}/${VERSION}" | head -1 || true)
+          if [[ ! -d "$PBDIR" ]]; then
+            echo "::warning::$PBDIR not produced on ${{ matrix.os }} (tool likely has no asset for this platform) — nothing to upload"
+            echo "have_payload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p _staging
+          # Archive with repo-root-relative paths so the caller extracts in place.
+          tar czf "_staging/staged-${TOOL_ID}-${RUNNER_OS}.tgz" \
+            "$PBDIR" "$DEVKIT" "$TOOLDIR/setup.sh"
+          echo "have_payload=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload staged artifact
+        if: steps.collect.outputs.have_payload == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: staged-${{ inputs.tool_id }}-${{ runner.os }}
+          path: _staging/*.tgz
+          retention-days: 7
+          if-no-files-found: error

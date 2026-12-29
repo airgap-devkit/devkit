@@ -25,6 +25,15 @@ permissions:
   contents: read
 
 on:
+  workflow_call:
+    inputs:
+      llvm_version:
+        required: true
+        type: string
+      legs:
+        required: false
+        default: 'all'
+        type: string   # 'choice' is not valid for workflow_call; caller passes all|rhel|musl
   workflow_dispatch:
     inputs:
       llvm_version:

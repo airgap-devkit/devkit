@@ -1,0 +1,274 @@
+name: Autonomous tool release
+
+# Self-updating release pipeline. On a schedule (and on demand) it:
+#   1. detect  — runs check-updates.sh; decides which tools can be auto-bumped
+#   2. stage   — stages each bumped tool's Windows + Linux/glibc assets on
+#                runners via stage-tool.yml (no developer PC involved)
+#   3. build_* — builds the Linux-host-only variants (LLVM rhel/musl, CMake musl)
+#                on runners via the reusable build-*.yml workflows
+#   4. publish — for a SIMPLE-ONLY update set (tools with a single cross-platform
+#                manifest), commits the submodule bumps, then runs release.sh
+#                which publishes a new GitHub release + PyPI. A completeness gate
+#                refuses to publish an incomplete prebuilt tree.
+#   5. notify  — comments the tracking issue with what ran and any remaining
+#                manual seams (gcc/lcov hand-staging; LLVM/CMake manifest merge).
+#
+# Safety rails (no human gate, so these are enforced automatically):
+#   • gcc + lcov are NEVER auto-bumped (hand-staging required).
+#   • publish runs ONLY if every staging/build job succeeded (!failure()).
+#   • publish auto-runs ONLY for simple-only update sets; mixed/companion sets
+#     stage + build on runners but stop short of publish and report the
+#     remaining steps, because multi-platform manifest merge is not yet scripted.
+#   • release.sh's check-prebuilt-artifacts gate aborts on an incomplete tree.
+#
+# ARMING: scheduled runs only fire from the default branch. Merging this file to
+# main is what turns the autonomy on. Until then it is dispatch-only.
+#
+# Required repo secret: DEVKIT_PAT — classic PAT with repo scope on
+#   airgap-devkit/{devkit,tools,prebuilt} (pushes submodules + main + tag + GH
+#   release). Also used as the submodule-init + gh token.
+# Required repo secret: PYPI_API_TOKEN — PyPI token (user __token__) for twine.
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'   # Monday 09:00 UTC, ~2h after check-updates.yml
+  workflow_dispatch:
+    inputs:
+      force_version:
+        description: 'Override the computed next version (PEP 440, e.g. 1.3.72). Blank = auto patch-bump.'
+        required: false
+        type: string
+      dry_run:
+        description: 'Stage + build on runners but never publish (overrides simple-only publish).'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  # ── 1. Detect what can be auto-bumped ───────────────────────────────────────
+  detect:
+    name: Detect auto-bumpable updates
+    runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      FORCE_VERSION: ${{ inputs.force_version }}
+    outputs:
+      has_auto:      ${{ steps.plan.outputs.has_auto }}
+      auto_tools:    ${{ steps.plan.outputs.auto_tools }}
+      companion:     ${{ steps.plan.outputs.companion }}
+      llvm_version:  ${{ steps.plan.outputs.llvm_version }}
+      cmake_version: ${{ steps.plan.outputs.cmake_version }}
+      ninja_version: ${{ steps.plan.outputs.ninja_version }}
+      manual_list:   ${{ steps.plan.outputs.manual_list }}
+      next_version:  ${{ steps.plan.outputs.next_version }}
+      publish:       ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Init tools submodule
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.DEVKIT_PAT }}@github.com/".insteadOf "https://github.com/"
+          git submodule update --init --depth 1 tools
+      - name: Run update check
+        run: bash scripts/internal/check-updates.sh --json > /tmp/updates.json || true
+      - name: Build the plan
+        id: plan
+        env:
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          python3 scripts/internal/plan-auto-release.py \
+            /tmp/updates.json server/internal/api/version.go >> "$GITHUB_OUTPUT"
+      - name: Summary
+        run: |
+          echo "### Auto-release plan" >> "$GITHUB_STEP_SUMMARY"
+          echo "- next version: \`${{ steps.plan.outputs.next_version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- auto tools: \`${{ steps.plan.outputs.auto_tools }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- companion builds needed: \`${{ steps.plan.outputs.companion }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- will auto-publish: \`${{ steps.plan.outputs.publish }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- manual (skipped): \`${{ steps.plan.outputs.manual_list }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # ── 2. Stage each bumped tool's Windows + glibc assets on runners ────────────
+  stage:
+    name: Stage ${{ matrix.tool_id }}
+    needs: detect
+    if: needs.detect.outputs.has_auto == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.detect.outputs.auto_tools) }}
+    uses: ./.github/workflows/stage-tool.yml
+    with:
+      tool_id: ${{ matrix.tool_id }}
+      version: ${{ matrix.version }}
+    secrets:
+      SUBMODULE_TOKEN: ${{ secrets.DEVKIT_PAT }}
+
+  # ── 3. Companion Linux-host-only builds ─────────────────────────────────────
+  build_llvm:
+    name: Build LLVM (Linux)
+    needs: detect
+    if: needs.detect.outputs.llvm_version != ''
+    uses: ./.github/workflows/build-llvm-linux.yml
+    with:
+      llvm_version: ${{ needs.detect.outputs.llvm_version }}
+      legs: all
+    secrets: inherit
+
+  build_musl:
+    name: Build musl CMake/Ninja
+    needs: detect
+    if: needs.detect.outputs.cmake_version != '' || needs.detect.outputs.ninja_version != ''
+    uses: ./.github/workflows/build-buildtools-musl.yml
+    with:
+      cmake_version: ${{ needs.detect.outputs.cmake_version || '0' }}
+      ninja_version: ${{ needs.detect.outputs.ninja_version || '0' }}
+    secrets: inherit
+
+  # ── 4. Publish (simple-only sets) ───────────────────────────────────────────
+  publish:
+    name: Publish release
+    needs: [detect, stage, build_llvm, build_musl]
+    # Run when the plan says publish AND no upstream job failed/was cancelled.
+    # Skipped needs (build_* for absent tools) are tolerated via !failure().
+    if: ${{ !failure() && !cancelled() && needs.detect.outputs.publish == 'true' && inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      NEXT_VERSION: ${{ needs.detect.outputs.next_version }}
+      GH_TOKEN: ${{ secrets.DEVKIT_PAT }}
+      TWINE_USERNAME: __token__
+      TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure git + token for main + submodules
+        run: |
+          git config --global user.name  "airgap-devkit-bot"
+          git config --global user.email "bot@airgap-devkit.local"
+          git config --global url."https://x-access-token:${{ secrets.DEVKIT_PAT }}@github.com/".insteadOf "https://github.com/"
+          git submodule update --init tools prebuilt
+
+      - name: Install build + twine
+        run: python3 -m pip install --quiet build twine
+
+      - name: Download staged artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: staged-*
+          path: _artifacts
+          merge-multiple: true
+
+      - name: Overlay staged trees onto working copy
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for tgz in _artifacts/*.tgz; do
+            echo "overlay $tgz"
+            tar xzf "$tgz" -C .
+          done
+
+      - name: Hydrate prebuilt binaries from previous release
+        run: |
+          set -euo pipefail
+          PREV=$(gh release list --repo airgap-devkit/devkit --limit 1 \
+                   --json tagName --jq '.[0].tagName')
+          echo "Hydrating unchanged tools from $PREV"
+          DEVKIT_ARTIFACT_BASE="https://github.com/airgap-devkit/devkit/releases/download/$PREV" \
+            bash scripts/internal/fetch-artifacts.sh --platform all
+
+      - name: Commit + push tools submodule bumps
+        run: |
+          set -euo pipefail
+          cd tools
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: tool bumps for v$NEXT_VERSION"
+            git push origin HEAD:main
+          fi
+
+      - name: Commit + push prebuilt manifest bumps
+        run: |
+          set -euo pipefail
+          cd prebuilt
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: prebuilt manifests for v$NEXT_VERSION"
+            git push origin HEAD:main
+          fi
+
+      - name: Update CHANGELOG
+        run: |
+          set -euo pipefail
+          TOOLS=$(python3 -c "import json,sys;print(', '.join(f\"{t['tool_id']} {t['version']}\" for t in json.loads(sys.argv[1])))" '${{ needs.detect.outputs.auto_tools }}')
+          HEADER="## [$NEXT_VERSION] - $(date +%Y-%m-%d)"
+          { echo "$HEADER"; echo; echo "### Changed"; echo "- Tool updates: $TOOLS"; echo; echo "---"; echo; cat CHANGELOG.md; } > CHANGELOG.new
+          mv CHANGELOG.new CHANGELOG.md
+
+      - name: Commit version + pointers on main
+        run: |
+          set -euo pipefail
+          # Pre-bump the version files exactly like release.sh, commit here so the
+          # tag release.sh pushes lands on the bumped commit.
+          sed -i "s/const AppVersion = \".*\"/const AppVersion = \"$NEXT_VERSION\"/" server/internal/api/version.go
+          sed -i "s/^version = \".*\"/version = \"$NEXT_VERSION\"/" packages/python/pyproject.toml
+          sed -i "s/__version__ = \".*\"/__version__ = \"$NEXT_VERSION\"/" packages/python/src/airgap_devkit/__init__.py
+          git add -A
+          git commit -m "release: v$NEXT_VERSION (automated tool bumps)"
+          git push origin HEAD:${{ github.ref_name }}
+
+      - name: Release (GitHub + PyPI)
+        run: |
+          set -euo pipefail
+          bash scripts/internal/release.sh "$NEXT_VERSION" \
+            --no-build --skip-sign --skip-vt --upload
+
+  # ── 5. Report ───────────────────────────────────────────────────────────────
+  notify:
+    name: Report to tracking issue
+    needs: [detect, stage, build_llvm, build_musl, publish]
+    if: ${{ always() && needs.detect.outputs.has_auto == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.DEVKIT_PAT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Comment result on tracking issue
+        run: |
+          set -euo pipefail
+          ISSUE=$(gh issue list --repo airgap-devkit/devkit --label tool-updates \
+                    --state open --limit 1 --json number --jq '.[0].number // empty')
+          [[ -n "$ISSUE" ]] || { echo "no tracking issue"; exit 0; }
+          {
+            echo "## Autonomous release run — $(date +%Y-%m-%d)"
+            echo
+            echo "- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "- Planned version: \`${{ needs.detect.outputs.next_version }}\`"
+            echo "- Staged on runners: \`${{ needs.detect.outputs.auto_tools }}\`"
+            echo "- Publish result: \`${{ needs.publish.result }}\`"
+            if [[ "${{ needs.detect.outputs.companion }}" == "true" ]]; then
+              echo
+              echo "> **Companion bump detected (LLVM/CMake).** Win+glibc were staged and the"
+              echo "> Linux/musl builds ran on runners, but auto-publish was skipped: the"
+              echo "> multi-platform manifest merge is not yet scripted. Merge the per-platform"
+              echo "> manifests, run the completeness gate, then \`release.sh <ver> --upload\`."
+            fi
+            if [[ -n "${{ needs.detect.outputs.manual_list }}" ]]; then
+              echo
+              echo "> **Manual hand-staging still required:** \`${{ needs.detect.outputs.manual_list }}\`"
+            fi
+          } > /tmp/comment.md
+          gh issue comment "$ISSUE" --repo airgap-devkit/devkit --body-file /tmp/comment.md
